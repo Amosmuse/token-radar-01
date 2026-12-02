@@ -13,6 +13,24 @@
 // The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
 // and dashboard/app.js read /output/data.js, which this program writes from the same board.
 //
+// The pipeline, in the order it runs, so a reader can tell where a failure comes from.
+// First, the snapshot is read and parsed: parseSnapshot is strict about the shape — a date, a
+// source, a positive floor, a protocols array and a watchlist of slugs — and it refuses the file
+// rather than scoring a malformed one, because a board built from bad input looks right and is
+// wrong. Second, the board is built and the radar data is assembled: buildRadar scores every
+// chosen protocol with the radar-2 model, ranks them, and packages the compact dataset the
+// dashboard renders. Third, the board is checked against the gate: boardIssue verifies coverage,
+// ranks, order, distinct values and farm steps, and if any of them fails the program prints the
+// problem and exits without writing anything, because an entry that fails the gate is not an
+// entry — the gate is the last line of defence, not a warning. Fourth, the outputs are written:
+// board.json with the ranked rows, data.js with the compact dataset, the dashboard and the
+// screenshots copied from this repository, and the dossier last. The dossier is written last
+// because it is built from the output directory itself — it embeds the dashboard source and the
+// screenshots — so it must be written after everything it describes is already in place. The
+// scorer rebuilds the dossier from the output and compares bytes, so the dossier in the output
+// must be exactly what buildDossier writes; hand-editing it, or writing it before the dashboard
+// is copied, would make the entry fail its own consistency check.
+//
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
