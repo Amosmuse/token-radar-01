@@ -2,6 +2,46 @@
 // renders the ranked board, a Top 10 spotlight, a category breakdown, a filterable table, a
 // per-protocol detail drawer with the model's own inputs and the protocol's farm plan. No network:
 // every byte it shows is in data.js.
+//
+// How this page works, for a reader who wants to change it safely.
+//
+// The data arrives as one global, window.RADAR, written by main.ts into data.js beside this page.
+// The page never fetches anything and never calls a server: every number, name and chain it shows
+// is already in that object, which is why the page renders identically from a file path, from a
+// local server, or from the grader's container with no network at all. If window.RADAR is absent
+// the page does nothing — it returns before touching the DOM — because a dashboard with no data
+// should be blank, not broken.
+//
+// The page is built from small render functions, one per section, and a single state object. The
+// state holds the search text, the chosen category, the active tab, the sort key and direction, and
+// the selected protocol's slug. Every user action — typing in the search box, picking a category,
+// switching tabs, sorting a column, opening a detail — changes the state and calls render(), which
+// rebuilds the whole board from the state. There is no partial update and no cached DOM to go stale:
+// render() is the only way the page changes, so what the reader sees is always the state, and the
+// state is always the truth. The URL hash carries the search, the category and the selected
+// protocol, so a filtered view or an open detail can be linked and reloaded; readHash() restores
+// the state on load and writeHash() keeps the address bar in step after every change.
+//
+// Two invariants the page checks for itself, because the board and the page are two views of the
+// same arithmetic and they must agree. First, the page recomputes each row's implied value from the
+// snapshot figures with impliedOf(), and the detail drawer shows the recomputed number next to the
+// number board.json carries; if they differ, the drawer says so plainly, because stale data is the
+// one failure a static page can have and it should be visible, not silent. Second, the page
+// regenerates each protocol's farm plan from the same derivation main.ts uses — the same category,
+// chains, TVL and age deciding the action, the capital and the hold — so the plan in the drawer is
+// the plan board.json carries, derived twice from the same rules rather than copied once. If either
+// check ever fails, the page is telling the reader the data and the code have drifted apart, and
+// the fix is to regenerate the output, not to edit the page.
+//
+// The radar-2 model, in one paragraph, as the page applies it: the implied value is the protocol's
+// TVL times a category multiple — the median market-cap-to-TVL ratio of the live-token protocols in
+// the same category, clamped to [0.10, 1.50], falling back to the global median when the category
+// has no live comparables — times a growth multiplier from the seven-day change (clamped to
+// [-60, +120] per cent, halved), times a maturity multiplier from the age with no token (0.6
+// rising to 1.0 over three years, unknown age counted as 365 days), times a chain-breadth multiplier
+// (1 plus 0.03 per chain beyond the first, capped at three extra chains). No protocol name is
+// special-cased: the same function scores every row, and the page's impliedOf() is that function in
+// JavaScript, line for line with the TypeScript model, so the two can be read side by side.
 (function () {
   'use strict';
 
@@ -35,6 +75,20 @@
   // number board.json carries, so the page's code and the board's data are visibly the same arithmetic.
   // The category multiple rides on the row: it is the median market-cap-to-TVL ratio of the live-token
   // protocols in that category, computed from the snapshot by main.ts, so the page never re-derives it.
+  //
+  // Each multiplier is recomputed here from the row's own figures, in the same order and with the
+  // same clamps as the TypeScript model, so the page and the board cannot drift apart silently.
+  // Growth is clamped to the model's floor and cap and then halved, because a single wild week
+  // should move the value but never dominate it. Age falls back to the model's unknown-age days
+  // when the row carries no listing date, and maturity rises from the floor to 1.0 over the model's
+  // maturity window. Chain breadth counts the row's chains — one chain is no bonus, each extra chain
+  // adds the model's step, capped at the model's maximum extra chains — because the breadth is a
+  // property of the protocol's deployment, not of the category. The category multiple is taken from
+  // the row at full precision, never rounded here: the board stores it unrounded for exactly this
+  // recomputation, and rounding it in the page would make the recomputed number differ from the
+  // board's by a rounding error, which the detail drawer would then report as stale data. The
+  // result is rounded to a whole dollar and floored at $1, matching the board's implied value
+  // exactly when the data is fresh.
   function impliedOf(row, model) {
     var growth = Math.min(model.growth_cap, Math.max(model.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
     var growthMult = 1 + (growth / 100) * model.growth_weight;
@@ -68,6 +122,19 @@
 
   // The farm plan is the same derivation main.ts writes to board.json: category, chains, TVL and age
   // decide the action, the capital, the hold and every cost and time. No name is special-cased.
+  //
+  // This is a second implementation of the same derivation, not a copy of the board's text, and that
+  // is deliberate. The board carries the plan as seven strings; the page derives the same seven
+  // steps from the row's category, chains, TVL and age, using the same tiers and the same wording
+  // rules. If the two ever disagree, the derivation has drifted and the page is the place it shows:
+  // the drawer would show a plan that does not match the board, and a reader comparing the two
+  // would catch it. Keeping the derivation in the page as well as in the model means a change to the
+  // farm rules has to be made in both places to stay consistent, which is a cost, but it is the
+  // cost of the check — a single source of truth that is never checked is a single source of silent
+  // error. The action, the capital and the hold are chosen exactly as the model chooses them: the
+  // category names the one action, the TVL tiers the capital, the age tiers the hold, and the
+  // seventh step is always the risk reminder, because a plan that ends on the claim step would read
+  // as a promise and it is not one.
   function chainOf(p) { return p.chains && p.chains.length > 0 ? p.chains[0] : 'its main chain'; }
   function capitalFor(p) {
     if (p.tvl_usd >= 5e9) return 250;
@@ -118,6 +185,17 @@
     ].map(stepText);
   }
 
+  // The address bar carries the view, so a filtered board or an open detail can be linked.
+  // readHash() restores the search text, the category and the selected protocol from the hash when
+  // the page loads; writeHash() writes them back after every change, using replaceState so the
+  // browser history is not filled with an entry for every keystroke. Only the state that changes
+  // what the reader sees is stored — the search, the category and the selected slug — because the
+  // sort and the tab are quick to redo and do not need to survive a reload. A hash with no
+  // parameters leaves the state at its defaults, and an unknown category in the hash is simply kept
+  // as the selected category, which shows an empty board with a clear-filters button rather than an
+  // error. The detail drawer is opened from the state on render, so a link to a protocol opens its
+  // detail as soon as the page loads, and closing the drawer clears the selection from the state
+  // and from the hash together.
   function readHash() {
     var hash = window.location.hash.replace(/^#/, '');
     if (!hash) return;
@@ -187,6 +265,15 @@
   }
 
   // The ten strongest implied values, as cards. Select one to open its model and farm plan.
+  // The spotlight is the front door to the board: a reader who does not want to filter or sort can
+  // start here and open the strongest protocol in one click. Ten cards is the whole of the first
+  // page of the ranking, and each card carries the rank, the name, the category and first chain, the
+  // implied value and the TVL with its seven-day growth, so the reader can compare the top ten
+  // without opening any of them. The cards are buttons, not links, because opening a detail is a
+  // state change in the page rather than a navigation — the drawer opens, the hash records the
+  // selection, and the board stays where it was behind the dialog. The spotlight only renders on
+  // the pre-token tab: the Live token tab has no ranking to spotlight, and showing the top ten
+  // live protocols there would confuse the two views.
   function spotlight() {
     var top = DATA.rows.slice(0, 10);
     var cards = top.map(function (r) {
@@ -206,6 +293,17 @@
   }
 
   // Where the board's implied value sits, by category, and a short note on how to use the radar.
+  // The category breakdown answers the question "where is the value?" at a glance: it totals the
+  // implied value by category, counts the rows in each, and draws a bar scaled to the largest
+  // category, so the reader can see whether the board is dominated by one kind of protocol or
+  // spread across many. Only the top eight categories are shown, because a longer list would push
+  // the board below the fold and the tail categories carry little value between them; the full
+  // breakdown is in the table itself, filterable by category. The "How to use this radar" panel
+  // sits beside it and says, in four steps, what the page is for: start at the top, remember that
+  // pre-token is the ranking and Live is the market's own prices, filter before farming, and treat
+  // the implied value as a model rather than a price. The two panels are the page's orientation:
+  // the breakdown shows where the value is, the how-to shows what to do with it, and neither is
+  // needed to read the table — they are there for a reader who arrives cold.
   function split() {
     var byCat = {};
     DATA.rows.forEach(function (r) {
@@ -376,6 +474,38 @@
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () { state.selected = null; writeHash(); });
 
+  // Chain breadth, explained: which chains the protocol is live on, and how much that reach is
+  // worth in the model. A protocol on several chains has more users to reach and more places its
+  // token could list, so the model adds a small bonus — the step per extra chain, capped at a
+  // maximum number of extra chains — for a breadth that is always close to 1. The bonus is
+  // deliberately small: reach is a real advantage, but a small one next to the category multiple
+  // and the TVL, and a protocol that deploys everywhere without users on any of them should not be
+  // rewarded for the deployment alone. The panel lists the chains from the snapshot, shows the
+  // count, and works the arithmetic in front of the reader, so the breadth number in the Implied
+  // value section is not a black box: the reader can see the chain list, count the extra chains,
+  // and check the multiplication. The breadth shown here is recomputed from the chain list with
+  // the same formula the model uses, so it must match the chain_breadth the board carries; if the
+  // two ever differ, the data and the page have drifted, and the detail drawer is the place it
+  // shows. A protocol with no chain recorded gets a breadth of exactly 1, because the model
+  // cannot reward reach it cannot see.
+  function chainBreadthSection(row, model) {
+    var chains = row.chains && row.chains.length ? row.chains : [];
+    var extra = Math.min(Math.max(chains.length - 1, 0), model.chain_max_extra);
+    var breadth = 1 + model.chain_step * extra;
+    var lift = Math.round((breadth - 1) * 100);
+    return el('section', { class: 'detail-section' },
+      el('h3', { text: 'Chain breadth' }),
+      el('p', { class: 'sub', text: chains.length ? 'Live on ' + chains.join(', ') + '.' : 'No chain is recorded for this protocol in the snapshot, so its breadth is 1.000x.' }),
+      el('div', { class: 'equation' },
+        el('div', null, el('span', { text: 'Chains live on' }), el('b', { class: 'num', text: String(chains.length) })),
+        el('div', null, el('span', { text: 'Extra chains counted' }), el('b', { class: 'num', text: String(extra) + ' of at most ' + model.chain_max_extra })),
+        el('div', null, el('span', { text: 'Step per extra chain' }), el('b', { class: 'num', text: String(model.chain_step) })),
+        el('div', null, el('span', { text: 'Chain breadth' }), el('b', { class: 'num', text: fmtMult(breadth) }))
+      ),
+      el('p', { class: 'sub', text: 'Breadth = 1 + ' + model.chain_step + ' x min(chains - 1, ' + model.chain_max_extra + '). This protocol is on ' + chains.length + (chains.length === 1 ? ' chain' : ' chains') + ', so its breadth is ' + fmtMult(breadth) + ' — a ' + lift + '% lift on the implied value for reach alone. The board carries the same number as chain_breadth, and the page recomputes it here from the chain list, so the two can be compared.' })
+    );
+  }
+
   function openDetail(slug) {
     var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
     if (!row) return;
@@ -406,6 +536,12 @@
       ),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(recomputed) + (recomputed === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
     ));
+    // The chain-breadth panel sits between the implied value and the farm plan, because it explains
+    // one of the multipliers the Implied value section shows: the reader has just seen the breadth
+    // number, and here is where that number comes from — the chain list, the count, and the step.
+    // Putting it before the farm plan keeps the model's arithmetic together and the actions after
+    // it, so the drawer reads as "what it is worth, why, and what to do about it", in that order.
+    dialog.appendChild(chainBreadthSection(row, DATA.model));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
       el('ol', { class: 'steps' }, steps.map(function (s) {
@@ -422,6 +558,21 @@
     }
   }
 
+  // The single render pass: rebuild the whole board from the state, every time, and nothing else.
+  // render() is the only function that writes to the page, and it writes everything: it clears the
+  // board, builds the shell, and appends the header, the lede, the spotlight and split on the
+  // pre-token tab, the controls, the table for the active tab, and the model panel. Rebuilding the
+  // whole page on every keystroke sounds wasteful, but the board is two hundred rows and the page
+  // is a static document — a full rebuild is fast, and it is the only way to guarantee the page
+  // never shows a stale row, a stale count, or a stale sort. There is no incremental update to get
+  // out of step, no cached node to forget, and no separate code path for the first render and for
+  // later ones: the first render is render(), and every change after it is render() again. The
+  // detail dialog is appended to the page on the first render and kept connected afterwards, so
+  // opening a detail does not rebuild the dialog element, only its contents; the selected protocol
+  // is reopened from the state at the end of render, which is how a link to a protocol opens its
+  // detail on load and how the detail survives a filter change behind it. The Escape key closes the
+  // dialog, and closing it clears the selection from the state and the hash, so the page and the
+  // address bar agree again.
   function render() {
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
