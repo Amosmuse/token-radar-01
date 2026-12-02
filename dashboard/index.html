@@ -7,6 +7,20 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<!--
+  Token Radar's page shell. There is almost nothing here on purpose: the board, the spotlight, the
+  category breakdown, the table and the model panel are all rendered by app.js from the data in
+  data.js, so this file is only the document, the stylesheet link, and the two scripts. The data
+  script must load before the app script, because app.js reads window.RADAR at the top of its
+  immediately-invoked function and returns without rendering if the data is absent — a page with no
+  data should be blank, not broken. The main element is the board: app.js fills it on load, and
+  the skip link at the top lets a keyboard reader jump straight to it. The detail drawer — the
+  per-protocol view with the implied-value arithmetic, the chain-breadth panel, and the farm plan —
+  is created by app.js as a dialog element and appended to this main element on the first render,
+  so it is part of the page's accessibility tree from the start even though it only opens on
+  demand. No network: the stylesheet, the data and the app are all local files, and the page
+  renders identically from a file path with nothing else around it.
+-->
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true"></main>
 <script src="../data.js"></script>
