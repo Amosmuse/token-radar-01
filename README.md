@@ -31,6 +31,39 @@ whole 40-protocol watchlist and adds the 160 pre-token protocols below the $50M 
 most TVL (200 rows). The 24 largest live-token protocols are set aside in their own view, with
 their market caps shown as facts, never mixed into the ranking.
 
+### Why category multiples
+
+A flat multiple would price every kind of protocol the same, and the market does not. A lending
+protocol and a perpetuals exchange earn different prices per dollar locked, because their
+revenue, their risk and their users are different — so the model reads the price for each kind
+from the protocols of that kind whose token already trades. The median is used instead of the
+mean because one outlier — a token whose market cap is far above its TVL after a short squeeze or
+a thin float — would drag a mean away from the ordinary price, while the median stays with the
+typical live protocol in the category. The clamp to [0.10, 1.50] keeps a single odd comparable
+from setting the multiple for a whole category: a ratio below 0.10 usually means stale TVL or a
+nearly dead token, and a ratio above 1.50 usually means an inflated market cap on a low float,
+and neither is a price to trust for a launch that has not happened yet. A category with no live
+comparables falls back to the global median, so no protocol is left without a multiple, and the
+dashboard's model panel shows every category's multiple with the number of live protocols that
+set it — a multiple resting on one comparable is a thinner claim than one resting on twenty, and
+the reader deserves to know which it is.
+
+### Reading the board
+
+Start at the top: rank 1 is the strongest implied value, and the Top 10 spotlight is the first
+page of the ranking. Open a row to see how its value is computed — the TVL, the category
+multiple, the growth, the age and the chain breadth, with the page recomputing the number next
+to the one board.json carries — and to read its farm plan, seven steps derived from that
+protocol's own record. The chain-breadth panel in the detail drawer lists the chains the
+protocol is live on and works the breadth arithmetic in front of you, so the multiplier is not a
+black box. Use the search and the category filter to find a kind of protocol or a chain you
+follow, and sort by TVL, growth or age to find the early rows below the watchlist floor. The
+Live token tab is the reality check: protocols whose token already trades, with their market
+caps shown as facts, so you can see what the market actually pays for a protocol of that kind
+and compare it with the model's estimates. Remember throughout that the implied value is a
+model, not a price: it says what a launch would be worth if the protocol stayed as it is, and
+it does not predict a launch, an airdrop, or a price.
+
 Each row carries a seven-step farm plan, derived from the protocol's own record (category,
 chains, TVL, age): a fresh wallet, the category's one action with its capital and gas, a weekly
 qualifying action, a hold window, claiming only from the protocol's own link, a farm log, and a
